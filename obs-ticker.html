@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Rotating Announcements</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; }
+
+/* ══ Widget ══ */
+#widget {
+  position: fixed; inset: 0;
+  display: flex; align-items: flex-end; justify-content: center;
+  background: transparent; pointer-events: none;
+}
+#bar {
+  padding: 10px 22px;
+  display: flex; align-items: center;
+  min-height: 54px; position: relative; overflow: hidden;
+  border-radius: 6px 6px 0 0;
+  /* width set by JS */
+}
+#bar.bg-dark        { background: rgba(0,0,0,0.75); border-top: 2px solid var(--accent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+#bar.bg-solid       { background: var(--bar-color, #111); border-top: 2px solid var(--accent); }
+#bar.bg-transparent { background: transparent; border: none; }
+
+#progress {
+  position: absolute; bottom: 0; left: 0;
+  height: 2px; background: var(--accent); width: 0%; opacity: 0.7;
+}
+
+#msg-wrap {
+  flex: 1; overflow: hidden; height: var(--font-size, 32px);
+  position: relative; perspective: 600px;
+}
+.msg-slot {
+  position: absolute; width: 100%; height: 100%;
+  display: flex; align-items: center;
+  font-family: 'Barlow', sans-serif;
+  font-size: var(--font-size, 32px); font-weight: 600; letter-spacing: 0.03em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: var(--text-color, #fff);
+  backface-visibility: hidden; transform-origin: center center;
+  line-height: 1;
+}
+
+/* ══ Settings toggle ══ */
+#settings-toggle {
+  position: fixed; top: 10px; right: 10px; z-index: 1000;
+  background: rgba(0,0,0,0.7); color: #fff;
+  border: 1px solid rgba(255,255,255,0.25); border-radius: 6px;
+  padding: 6px 13px; font-family: 'Barlow', sans-serif; font-size: 0.82rem;
+  cursor: pointer; pointer-events: all; transition: background 0.2s;
+}
+#settings-toggle:hover { background: rgba(50,50,50,0.9); }
+
+/* ══ Settings panel ══ */
+#settings-panel {
+  position: fixed; top: 40px; right: 10px; z-index: 999;
+  background: #1a1a1a; border: 1px solid #333; border-radius: 10px;
+  padding: 16px 18px 18px; width: 310px;
+  font-family: 'Barlow', sans-serif; color: #ddd; font-size: 0.87rem;
+  display: none; pointer-events: all;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.75);
+  max-height: calc(100vh - 50px); overflow-y: auto;
+}
+#settings-panel.open { display: block; }
+
+.sp-title { font-size: 0.95rem; font-weight: 700; color: #fff; margin-bottom: 12px; border-bottom: 1px solid #2e2e2e; padding-bottom: 8px; display:flex; justify-content:space-between; align-items:center; }
+.sp-section { margin-bottom: 12px; }
+.sp-label { display: block; margin-bottom: 5px; color: #888; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; }
+.sp-row { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.chip {
+  padding: 4px 11px; border-radius: 20px;
+  border: 1px solid #3a3a3a; background: #242424; color: #bbb;
+  font-size: 0.8rem; cursor: pointer; font-family: 'Barlow', sans-serif;
+  transition: all 0.14s;
+}
+.chip:hover  { border-color: #666; color: #fff; }
+.chip.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+
+.sp-slider-row { display: flex; align-items: center; gap: 10px; }
+input[type=range] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+.sp-val { font-size: 0.8rem; color: #888; min-width: 52px; text-align: right; }
+
+.sp-color-row { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+.swatch {
+  width: 24px; height: 24px; border-radius: 50%; cursor: pointer;
+  border: 2px solid transparent; transition: transform 0.14s, border-color 0.14s;
+  flex-shrink: 0;
+}
+.swatch:hover { transform: scale(1.2); }
+.swatch.active { border-color: #fff; }
+
+input[type=color] {
+  width: 24px; height: 24px; border-radius: 50%;
+  border: 2px solid #555; cursor: pointer;
+  padding: 0; background: none; overflow: hidden;
+  -webkit-appearance: none; appearance: none;
+}
+input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+input[type=color]::-webkit-color-swatch { border: none; border-radius: 50%; }
+
+textarea#msg-editor {
+  width: 100%; height: 108px; margin-top: 4px;
+  background: #111; border: 1px solid #333; border-radius: 5px;
+  color: #ddd; font-family: 'Share Tech Mono', monospace;
+  font-size: 0.76rem; padding: 7px; resize: vertical; line-height: 1.5;
+}
+textarea#msg-editor:focus { outline: 1px solid var(--accent); }
+
+.btn-row { display: flex; gap: 7px; margin-top: 6px; flex-wrap: wrap; }
+.sp-btn {
+  padding: 5px 13px; border-radius: 5px; border: none;
+  font-family: 'Barlow', sans-serif; font-weight: 700; font-size: 0.8rem;
+  cursor: pointer; transition: opacity 0.15s;
+}
+.sp-btn.primary { background: var(--accent); color: #fff; }
+.sp-btn.secondary { background: #2e2e2e; color: #ccc; border: 1px solid #444; }
+.sp-btn:hover { opacity: 0.82; }
+
+#import-file { display: none; }
+
+.sp-saved {
+  display: inline-block; font-size: 0.74rem; color: #5c5;
+  opacity: 0; transition: opacity 0.4s;
+}
+.sp-saved.show { opacity: 1; }
+
+.sp-note {
+  margin-top: 12px; border-top: 1px solid #252525; padding-top: 9px;
+  font-size: 0.74rem; color: #555; line-height: 1.55;
+}
+.sp-note code { background: #252525; padding: 1px 4px; border-radius: 3px; color: #888; font-family: 'Share Tech Mono', monospace; }
+
+.sp-tabs { display: flex; gap: 4px; margin-bottom: 2px; }
+.sp-tab {
+  flex: 1; padding: 6px; border-radius: 5px 5px 0 0;
+  border: 1px solid #333; border-bottom: none;
+  background: #141414; color: #777;
+  font-family: 'Barlow', sans-serif; font-size: 0.82rem; font-weight: 600;
+  cursor: pointer; transition: all 0.14s;
+}
+.sp-tab:hover { color: #ccc; }
+.sp-tab.active { background: #222; color: #fff; border-color: #444; }
+</style>
+</head>
+<body>
+
+<div id="widget">
+  <div id="bar" class="bg-dark">
+    <div id="msg-wrap">
+      <div class="msg-slot" id="slot-a"></div>
+      <div class="msg-slot" id="slot-b"></div>
+    </div>
+    <div id="progress"></div>
+  </div>
+</div>
+
+<button id="settings-toggle" onclick="toggleSettings()">⚙ Settings</button>
+
+<div id="settings-panel">
+  <div class="sp-title">
+    <span id="sp-filename" style="font-family:'Share Tech Mono',monospace;font-size:0.78rem;color:#aaa;font-weight:400"></span>
+  </div>
+
+  <!-- Tab bar -->
+  <div class="sp-tabs">
+    <button class="sp-tab active" onclick="switchTab('messages')">Messages</button>
+    <button class="sp-tab" onclick="switchTab('appearance')">Appearance</button>
+  </div>
+
+  <!-- MESSAGES TAB -->
+  <div class="sp-tabpane" id="tab-messages">
+    <div class="sp-section" style="margin-top:10px">
+      <span class="sp-label">Messages (one per line)</span>
+      <textarea id="msg-editor"></textarea>
+      <div class="btn-row">
+        <button class="sp-btn secondary" onclick="applyMessages()">Preview</button>
+        <button class="sp-btn primary" onclick="saveInstance()">⬇ Save <span id="instance-filename" style="font-family:'Share Tech Mono',monospace;font-size:0.75rem"></span></button>
+        <span class="sp-saved" id="saved-instance">✓ Saved</span>
+      </div>
+    </div>
+    <div class="sp-section">
+      <span class="sp-label">Restore backup</span>
+      <div class="btn-row">
+        <button class="sp-btn secondary" onclick="document.getElementById('import-instance').click()">⬆ Import JSON</button>
+        <input type="file" id="import-instance" accept=".json" style="display:none" onchange="importJSON(this)">
+      </div>
+    </div>
+    <div class="sp-note">
+      Saves <code id="note-instance-file"></code> — place next to the HTML.<br>
+      Each HTML copy loads its own message JSON in OBS.
+    </div>
+  </div>
+
+  <!-- APPEARANCE TAB -->
+  <div class="sp-tabpane" id="tab-appearance" style="display:none">
+
+    <div class="sp-section" style="margin-top:10px">
+      <span class="sp-label">Transition</span>
+      <div class="sp-row" id="chips-transition">
+        <button class="chip" data-val="flap">Split-flap</button>
+        <button class="chip" data-val="fade">Fade</button>
+        <button class="chip" data-val="slide-up">Slide up</button>
+        <button class="chip" data-val="slide-left">Slide left</button>
+      </div>
+    </div>
+
+    <div class="sp-section">
+      <span class="sp-label">Background</span>
+      <div class="sp-row" id="chips-bg">
+        <button class="chip" data-val="dark">Dark bar</button>
+        <button class="chip" data-val="solid">Solid colour</button>
+        <button class="chip" data-val="transparent">Transparent</button>
+      </div>
+    </div>
+
+    <div class="sp-section" id="row-bar-color" style="display:none">
+      <span class="sp-label">Bar colour</span>
+      <div class="sp-color-row" id="swatches-bar">
+        <div class="swatch" data-c="#111111" style="background:#111111"></div>
+        <div class="swatch" data-c="#0d1b2a" style="background:#0d1b2a"></div>
+        <div class="swatch" data-c="#1a0a2e" style="background:#1a0a2e"></div>
+        <div class="swatch" data-c="#0a2a1a" style="background:#0a2a1a"></div>
+        <div class="swatch" data-c="#2a1200" style="background:#2a1200"></div>
+        <input type="color" id="custom-bar-color" value="#111111" title="Custom">
+      </div>
+    </div>
+
+    <div class="sp-section">
+      <span class="sp-label">Accent colour</span>
+      <div class="sp-color-row" id="swatches-accent">
+        <div class="swatch" data-c="#ff6b35" style="background:#ff6b35"></div>
+        <div class="swatch" data-c="#00d4ff" style="background:#00d4ff"></div>
+        <div class="swatch" data-c="#ffe94d" style="background:#ffe94d"></div>
+        <div class="swatch" data-c="#a8ff3e" style="background:#a8ff3e"></div>
+        <div class="swatch" data-c="#ff3ea5" style="background:#ff3ea5"></div>
+        <div class="swatch" data-c="#ffffff" style="background:#ffffff; border-color:#444"></div>
+        <input type="color" id="custom-accent" value="#ff6b35" title="Custom">
+      </div>
+    </div>
+
+    <div class="sp-section">
+      <span class="sp-label">Text colour</span>
+      <div class="sp-color-row" id="swatches-text">
+        <div class="swatch" data-c="#ffffff" style="background:#ffffff; border-color:#555"></div>
+        <div class="swatch" data-c="#ffe94d" style="background:#ffe94d"></div>
+        <div class="swatch" data-c="#a8d8ff" style="background:#a8d8ff"></div>
+        <div class="swatch" data-c="#c8ffc8" style="background:#c8ffc8"></div>
+        <div class="swatch" data-c="#ffb3c6" style="background:#ffb3c6"></div>
+        <input type="color" id="custom-text-color" value="#ffffff" title="Custom">
+      </div>
+    </div>
+
+    <div class="sp-section">
+      <span class="sp-label">Bar width</span>
+      <div class="sp-slider-row">
+        <input type="range" id="sl-width" min="400" max="3840" step="10" value="1920"
+          oninput="document.getElementById('v-width').textContent=this.value+'px'; s.barWidth=+this.value; applyWidth();">
+        <span class="sp-val" id="v-width">1920px</span>
+      </div>
+    </div>
+
+    <div class="sp-section">
+      <span class="sp-label">Font size</span>
+      <div class="sp-slider-row">
+        <input type="range" id="sl-fontsize" min="16" max="96" step="1" value="32"
+          oninput="document.getElementById('v-fontsize').textContent=this.value+'px'; s.fontSize=+this.value; setVar('--font-size', this.value+'px');">
+        <span class="sp-val" id="v-fontsize">32px</span>
+      </div>
+    </div>
+
+    <div class="sp-section">
+      <span class="sp-label">Time per message</span>
+      <div class="sp-slider-row">
+        <input type="range" id="sl-display" min="2000" max="15000" step="500" value="5000"
+          oninput="document.getElementById('v-display').textContent=(this.value/1000).toFixed(1)+'s'; applyDuration();">
+        <span class="sp-val" id="v-display">5.0s</span>
+      </div>
+    </div>
+
+    <div class="sp-section">
+      <span class="sp-label">Transition speed</span>
+      <div class="sp-slider-row">
+        <input type="range" id="sl-trans" min="150" max="1200" step="50" value="600"
+          oninput="document.getElementById('v-trans').textContent=this.value+'ms'; s.transMs=+this.value;">
+        <span class="sp-val" id="v-trans">600ms</span>
+      </div>
+    </div>
+
+    <div class="sp-section">
+      <div class="btn-row">
+        <button class="sp-btn primary" onclick="saveCommon()">⬇ Save karaoke-common.json</button>
+        <span class="sp-saved" id="saved-common">✓ Saved</span>
+      </div>
+    </div>
+
+    <div class="sp-section">
+      <span class="sp-label">Restore common backup</span>
+      <div class="btn-row">
+        <button class="sp-btn secondary" onclick="document.getElementById('import-common').click()">⬆ Import JSON</button>
+        <input type="file" id="import-common" accept=".json" style="display:none" onchange="importJSON(this)">
+      </div>
+    </div>
+
+    <div class="sp-note">
+      <code>karaoke-common.json</code> is shared by all instances in the same folder.<br>
+      OBS height ≈ font size + 38px (32px font → <code>70px</code>).
+    </div>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════
+//  CONFIG SPLIT
+//  Common  = appearance/timing (karaoke-common.json)
+//  Instance = messages only    (<this-filename>.json)
+// ══════════════════════════════════════════════
+
+// Derive filenames from the current HTML filename
+const THIS_FILE   = location.pathname.split('/').pop().replace(/\.html?$/i, '');
+const INSTANCE_JSON = `./${THIS_FILE}.json`;
+const COMMON_JSON   = './karaoke-common.json';
+
+const COMMON_DEFAULTS = {
+  transition: 'flap',
+  bg:         'dark',
+  barColor:   '#111111',
+  accent:     '#ff6b35',
+  textColor:  '#ffffff',
+  barWidth:   1920,
+  fontSize:   32,
+  displayMs:  5000,
+  transMs:    600,
+};
+
+const INSTANCE_DEFAULTS = {
+  msgs: [
+    "🎤 Sign up for karaoke at the bar!",
+    "🎶 Next singer coming up shortly — grab a drink!",
+    "📱 Follow us on TikTok @YourHandleHere for live streams",
+    "🎵 Requests welcome — just ask the KJ!",
+    "🍺 Tonight's host: Wolf — enjoy the show!",
+    "⭐ Enjoying the night? Leave us a Google review!",
+  ],
+};
+
+const DEFAULTS = { ...COMMON_DEFAULTS, ...INSTANCE_DEFAULTS };
+const STORAGE_KEY_COMMON   = 'karaoke-common-v1';
+const STORAGE_KEY_INSTANCE = `karaoke-instance-${THIS_FILE}-v1`;
+
+// ── State — populated async at boot ──────────────
+let s = { ...DEFAULTS };
+
+// ── DOM refs ──────────────────────────────────────
+const elBar   = document.getElementById('bar');
+const elProg  = document.getElementById('progress');
+const elA     = document.getElementById('slot-a');
+const elB     = document.getElementById('slot-b');
+const slots   = { a: elA, b: elB };
+
+let msgIdx = 0, active = 'a', timer = null, progAnim = null;
+
+// ══════════════════════════════════════════════
+//  PERSISTENCE
+// ══════════════════════════════════════════════
+
+async function fetchJSON(url) {
+  try {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (res.ok) return await res.json();
+  } catch(e) {}
+  return null;
+}
+
+function lsGet(key) {
+  try { const r = localStorage.getItem(key); return r ? JSON.parse(r) : null; } catch(e) { return null; }
+}
+
+// Load order per config type:
+//   1) JSON file beside the HTML (works in OBS)
+//   2) localStorage (fallback for normal browser preview)
+//   3) built-in defaults
+async function loadState() {
+  const commonFile    = await fetchJSON(COMMON_JSON);
+  const commonLS      = lsGet(STORAGE_KEY_COMMON);
+  const instanceFile  = await fetchJSON(INSTANCE_JSON);
+  const instanceLS    = lsGet(STORAGE_KEY_INSTANCE);
+
+  const common   = { ...COMMON_DEFAULTS,   ...(commonLS   || {}), ...(commonFile   || {}) };
+  const instance = { ...INSTANCE_DEFAULTS, ...(instanceLS || {}), ...(instanceFile || {}) };
+  return { ...common, ...instance };
+}
+
+function downloadJSON(filename, data) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+  URL.revokeObjectURL(url);
+}
+
+function saveCommon() {
+  const common = {
+    transition: s.transition, bg: s.bg, barColor: s.barColor,
+    accent: s.accent, textColor: s.textColor,
+    barWidth: s.barWidth, fontSize: s.fontSize,
+    displayMs: s.displayMs, transMs: s.transMs,
+  };
+  try { localStorage.setItem(STORAGE_KEY_COMMON, JSON.stringify(common)); } catch(e) {}
+  downloadJSON('karaoke-common.json', common);
+  flashSaved('common');
+}
+
+function saveInstance() {
+  const instance = { msgs: s.msgs };
+  try { localStorage.setItem(STORAGE_KEY_INSTANCE, JSON.stringify(instance)); } catch(e) {}
+  downloadJSON(`${THIS_FILE}.json`, instance);
+  flashSaved('instance');
+}
+
+function flashSaved(which) {
+  const id = which === 'common' ? 'saved-common' : 'saved-instance';
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+// ══════════════════════════════════════════════
+//  JSON IMPORT (manual restore)
+// ══════════════════════════════════════════════
+function importJSON(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const loaded = JSON.parse(e.target.result);
+      s = { ...s, ...loaded };
+      applyAll();
+    } catch(err) {
+      alert('Could not read JSON file: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+  input.value = '';
+}
+
+// ══════════════════════════════════════════════
+//  CSS HELPERS
+// ══════════════════════════════════════════════
+function setVar(k, v) { document.documentElement.style.setProperty(k, v); }
+
+function applyCSS() {
+  setVar('--accent',     s.accent);
+  setVar('--text-color', s.textColor);
+  setVar('--bar-color',  s.barColor);
+  setVar('--font-size',  s.fontSize + 'px');
+}
+
+function applyWidth() {
+  elBar.style.width = s.barWidth + 'px';
+}
+
+function applyBg() {
+  elBar.className = 'bg-' + s.bg;
+  if (s.bg === 'solid') {
+    elBar.style.background     = s.barColor;
+    elBar.style.borderTopColor = s.accent;
+    document.getElementById('row-bar-color').style.display = '';
+  } else {
+    elBar.style.background = '';
+    elBar.style.borderTopColor = '';
+    document.getElementById('row-bar-color').style.display = 'none';
+  }
+}
+
+// ══════════════════════════════════════════════
+//  ANIMATION
+// ══════════════════════════════════════════════
+const FRAMES = {
+  flap: {
+    out: [{ transform:'rotateX(0deg)',   opacity:1 },
+          { transform:'rotateX(-90deg)', opacity:0.15, offset:0.5 },
+          { transform:'rotateX(-90deg)', opacity:0 }],
+    in:  [{ transform:'rotateX(90deg)',  opacity:0 },
+          { transform:'rotateX(90deg)',  opacity:0.15, offset:0.5 },
+          { transform:'rotateX(0deg)',   opacity:1 }],
+  },
+  fade: {
+    out: [{ opacity:1 }, { opacity:0 }],
+    in:  [{ opacity:0 }, { opacity:1 }],
+  },
+  'slide-up': {
+    out: [{ opacity:1, transform:'translateY(0)' },    { opacity:0, transform:'translateY(-110%)' }],
+    in:  [{ opacity:0, transform:'translateY(110%)' }, { opacity:1, transform:'translateY(0)' }],
+  },
+  'slide-left': {
+    out: [{ opacity:1, transform:'translateX(0)' },   { opacity:0, transform:'translateX(-80px)' }],
+    in:  [{ opacity:0, transform:'translateX(80px)' },{ opacity:1, transform:'translateX(0)' }],
+  },
+};
+
+function runAnim(el, frames) {
+  return el.animate(frames, { duration:s.transMs, easing:'cubic-bezier(0.4,0,0.2,1)', fill:'forwards' });
+}
+
+function startProgress() {
+  try { if (progAnim) progAnim.cancel(); } catch(e) {}
+  progAnim = elProg.animate(
+    [{ width:'0%' }, { width:'100%' }],
+    { duration:s.displayMs, easing:'linear', fill:'forwards' }
+  );
+}
+
+function showNext() {
+  const next     = active === 'a' ? 'b' : 'a';
+  const incoming = slots[next];
+  const outgoing = slots[active];
+  const f        = FRAMES[s.transition] || FRAMES.fade;
+
+  incoming.textContent = s.msgs[msgIdx];
+  msgIdx = (msgIdx + 1) % s.msgs.length;
+
+  runAnim(outgoing, f.out);
+  setTimeout(() => runAnim(incoming, f.in), s.transMs * 0.35);
+
+  active = next;
+  startProgress();
+}
+
+function restartCycle() {
+  if (timer) clearInterval(timer);
+  const f = FRAMES[s.transition] || FRAMES.fade;
+  slots[active].textContent = s.msgs[msgIdx];
+  msgIdx = (msgIdx + 1) % s.msgs.length;
+  runAnim(slots[active], f.in);
+  startProgress();
+  timer = setInterval(showNext, s.displayMs);
+}
+
+function applyDuration() {
+  s.displayMs = +document.getElementById('sl-display').value;
+  restartCycle();
+}
+
+function applyMessages() {
+  const lines = document.getElementById('msg-editor').value
+    .split('\n').map(l => l.trim()).filter(Boolean);
+  if (!lines.length) return;
+  s.msgs = lines;
+  msgIdx = 0;
+  restartCycle();
+}
+
+// ══════════════════════════════════════════════
+//  SETTINGS PANEL HELPERS
+// ══════════════════════════════════════════════
+function toggleSettings() {
+  document.getElementById('settings-panel').classList.toggle('open');
+}
+
+function switchTab(tab) {
+  document.querySelectorAll('.sp-tab').forEach((t, i) => {
+    t.classList.toggle('active', (i === 0) === (tab === 'messages'));
+  });
+  document.getElementById('tab-messages').style.display   = tab === 'messages'   ? '' : 'none';
+  document.getElementById('tab-appearance').style.display = tab === 'appearance' ? '' : 'none';
+}
+
+function initChips(groupId, stateKey, onApply) {
+  const grp = document.getElementById(groupId);
+  // Set active chip from state
+  grp.querySelectorAll('.chip').forEach(c => {
+    c.classList.toggle('active', c.dataset.val === s[stateKey]);
+  });
+  grp.querySelectorAll('.chip').forEach(c => {
+    c.addEventListener('click', () => {
+      grp.querySelectorAll('.chip').forEach(x => x.classList.remove('active'));
+      c.classList.add('active');
+      s[stateKey] = c.dataset.val;
+      onApply(c.dataset.val);
+    });
+  });
+}
+
+function initSwatches(groupId, customId, stateKey, onApply) {
+  const grp = document.getElementById(groupId);
+  const customInput = document.getElementById(customId);
+
+  // Mark active swatch from state, or set custom input
+  let matched = false;
+  grp.querySelectorAll('.swatch').forEach(sw => {
+    const isMatch = sw.dataset.c.toLowerCase() === s[stateKey].toLowerCase();
+    sw.classList.toggle('active', isMatch);
+    if (isMatch) matched = true;
+  });
+  customInput.value = s[stateKey];
+
+  grp.querySelectorAll('.swatch').forEach(sw => {
+    sw.addEventListener('click', () => {
+      grp.querySelectorAll('.swatch').forEach(x => x.classList.remove('active'));
+      sw.classList.add('active');
+      customInput.value = sw.dataset.c;
+      s[stateKey] = sw.dataset.c;
+      onApply(sw.dataset.c);
+    });
+  });
+  customInput.addEventListener('input', function() {
+    grp.querySelectorAll('.swatch').forEach(x => x.classList.remove('active'));
+    s[stateKey] = this.value;
+    onApply(this.value);
+  });
+}
+
+// Sync all UI controls from state
+function syncUI() {
+  // Filenames
+  const instanceFile = `${THIS_FILE}.json`;
+  document.getElementById('sp-filename').textContent       = `${THIS_FILE}.html`;
+  document.getElementById('instance-filename').textContent = instanceFile;
+  document.getElementById('note-instance-file').textContent = instanceFile;
+
+  // Sliders
+  const slW = document.getElementById('sl-width');
+  slW.value = s.barWidth;
+  document.getElementById('v-width').textContent = s.barWidth + 'px';
+
+  const slF = document.getElementById('sl-fontsize');
+  slF.value = s.fontSize;
+  document.getElementById('v-fontsize').textContent = s.fontSize + 'px';
+
+  const slD = document.getElementById('sl-display');
+  slD.value = s.displayMs;
+  document.getElementById('v-display').textContent = (s.displayMs/1000).toFixed(1) + 's';
+
+  const slT = document.getElementById('sl-trans');
+  slT.value = s.transMs;
+  document.getElementById('v-trans').textContent = s.transMs + 'ms';
+
+  // Messages textarea
+  document.getElementById('msg-editor').value = s.msgs.join('\n');
+}
+
+// Apply everything from state to the live widget + UI
+function applyAll() {
+  applyCSS();
+  applyWidth();
+  applyBg();
+  syncUI();
+
+  // Re-init chips/swatches to reflect loaded state
+  initChips('chips-transition', 'transition', () => {});
+  initChips('chips-bg', 'bg', () => { applyBg(); });
+  initSwatches('swatches-bar',    'custom-bar-color',   'barColor',  v => { setVar('--bar-color', v); if(s.bg==='solid') elBar.style.background=v; });
+  initSwatches('swatches-accent', 'custom-accent',      'accent',    v => { setVar('--accent', v); elProg.style.background=v; if(s.bg!=='transparent') elBar.style.borderTopColor=v; });
+  initSwatches('swatches-text',   'custom-text-color',  'textColor', v => { setVar('--text-color', v); });
+
+  msgIdx = 0;
+  restartCycle();
+}
+
+// ══════════════════════════════════════════════
+//  BOOT
+// ══════════════════════════════════════════════
+window.addEventListener('DOMContentLoaded', async () => {
+  s = await loadState();
+  applyAll();
+});
+</script>
+</body>
+</html>
